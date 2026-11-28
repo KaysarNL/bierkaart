@@ -50,6 +50,43 @@
       font-size: 0.9rem;
     }
 
+    /* ── KERST ────────────────────────────────────────── */
+    header { position: relative; overflow: hidden; }
+    header > *:not(canvas) { position: relative; z-index: 1; }
+    canvas.sneeuw {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 0;
+    }
+
+    .kerst-lichtjes {
+      display: flex; justify-content: space-around; align-items: flex-start;
+      height: 30px; padding: 0 6px; overflow: hidden;
+      /* het snoer: een dun donkergroen draadje */
+      background: linear-gradient(#1d3a22, #1d3a22) top 6px left 0 / 100% 1.5px no-repeat;
+    }
+    .lampje {
+      position: relative; width: 9px; height: 13px; margin-top: 8px;
+      border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+      background: var(--lamp); box-shadow: 0 2px 10px 1px var(--lamp);
+      animation: twinkel 2.6s ease-in-out infinite;
+    }
+    .lampje::before {               /* fitting */
+      content: ''; position: absolute; top: -4px; left: 2px;
+      width: 5px; height: 4px; border-radius: 1px; background: #2c3b2e;
+    }
+    .lampje:nth-child(even) { margin-top: 12px; }   /* snoer hangt iets door */
+    .lampje:nth-child(4n+1) { --lamp: #e8483c; }
+    .lampje:nth-child(4n+2) { --lamp: #f2c14e; }
+    .lampje:nth-child(4n+3) { --lamp: #4fb36b; }
+    .lampje:nth-child(4n+4) { --lamp: #fff1d6; }
+    @keyframes twinkel {
+      0%, 100% { opacity: 1;    filter: brightness(1.1); }
+      50%      { opacity: 0.45; filter: brightness(0.7); box-shadow: 0 2px 4px 0 var(--lamp); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .lampje { animation: none; }
+    }
+
     /* ── STATUS BAR ───────────────────────────────────── */
     #status-bar {
       text-align: center;
@@ -196,7 +233,7 @@
     /* ── GEDEELD: STOCK + BESTEL KNOP ────────────────── */
     .stock { font-family: 'Arial', sans-serif; font-size: 0.82rem; color: #7a6a4a; }
     .stock span { font-weight: bold; color: #5aaa6a; }
-    .stock.laag span    { color: var(--accent); }
+    .stock.laag span    { color: #c8952a; } /* vast: een signaalkleur mag niet meekleuren met het seizoen */
     .stock.kritiek span { color: #e05a2b; }
 
     .btn-order {
@@ -330,7 +367,7 @@
     .ster.actief { opacity: 1; filter: none; transform: scale(1.12); }
 
     /* ── BIER VAN DE AVOND ───────────────────────────── */
-    .bvda-badge, .nieuw-badge {
+    .bvda-badge, .nieuw-badge, .kerst-badge {
       display: inline-block; background: #3a2e18; color: var(--accent);
       font-size: 0.68rem; padding: 1px 8px; border-radius: 20px;
       white-space: nowrap; margin-left: 5px; vertical-align: middle;
@@ -765,12 +802,14 @@
       const abvStr = beer.abv ? `${beer.abv.toFixed(1).replace('.',',')}%` : '';
       const sterren = sterrenHtml(beer.naam);
       const nieuw   = isNieuw(beer);
+      const kerst   = isKerst() && isKerstbier(beer);
       row.innerHTML = `
         <div class="list-thumb" data-foto-id="${esc(beer.id)}">${thumbContent}</div>
         <div class="list-info">
           <div class="list-name" data-foto-id="${esc(beer.id)}">${esc(beer.naam)}</div>
-          ${isBvda || nieuw ? `<div style="margin-top:3px;">
+          ${isBvda || nieuw || kerst ? `<div style="margin-top:3px;">
             ${isBvda ? '<span class="bvda-badge">✨ Bier vd avond</span>' : ''}
+            ${kerst  ? '<span class="kerst-badge">🎄 Kerstbier</span>' : ''}
             ${nieuw  ? '<span class="nieuw-badge">🆕 Nieuw in de kelder</span>' : ''}
           </div>` : ''}
           <div class="list-sub">${[beer.stijl, abvStr].filter(Boolean).join(' · ')}</div>
@@ -811,12 +850,14 @@
         : `<div class="card-image-placeholder">🍺</div>`;
       const sterren = sterrenHtml(beer.naam);
       const nieuw   = isNieuw(beer);
+      const kerst   = isKerst() && isKerstbier(beer);
       card.innerHTML = `
         ${imgHtml}
         <div class="card-body">
           <div class="card-name">${esc(beer.naam)}</div>
-          ${isBvda || nieuw ? `<div style="margin-bottom:4px;">
+          ${isBvda || nieuw || kerst ? `<div style="margin-bottom:4px;">
             ${isBvda ? '<span class="bvda-badge">✨ Bier vd avond</span>' : ''}
+            ${kerst  ? '<span class="kerst-badge">🎄 Kerstbier</span>' : ''}
             ${nieuw  ? '<span class="nieuw-badge">🆕 Nieuw in de kelder</span>' : ''}
           </div>` : ''}
           <div class="card-brewery">${esc(beer.brouwerij)}</div>
@@ -942,7 +983,7 @@
       samenvattingCache = null; // sterren en statistieken opnieuw ophalen
       toonLaatsteBesteld();
       renderActief();
-      showToast(`Geniet van je ${beer.naam}! 🍺`);
+      showToast(`Geniet van je ${beer.naam}! ${isKerst() ? '🎄' : '🍺'}`);
       speelJuichGeluid();
     } catch(e) {
       showToast(e.message === 'uitverkocht'
@@ -1219,16 +1260,23 @@
   };
 
   function huidigSeizoen() {
+    // Vooruitkijken kan met ?thema=kerst (of winter/lente/zomer/herfst) achter de URL.
+    const gevraagd = new URLSearchParams(location.search).get('thema');
+    if (gevraagd && SEIZOENEN[gevraagd]) return gevraagd;
+
     const nu = new Date(), m = nu.getMonth(), d = nu.getDate();
-    if (m === 11 && d >= 5) return 'kerst';           // 5 dec t/m 31 dec
+    if ((m === 11 && d >= 5) || (m === 0 && d <= 6)) return 'kerst'; // 5 dec t/m Driekoningen
     if (m === 11 || m <= 1) return 'winter';
     if (m <= 4)             return 'lente';
     if (m <= 7)             return 'zomer';
     return 'herfst';
   }
 
+  const isKerst = () => huidigSeizoen() === 'kerst';
+
   function zetSeizoen() {
-    const s = SEIZOENEN[huidigSeizoen()];
+    const naam = huidigSeizoen();
+    const s = SEIZOENEN[naam];
     const r = document.documentElement.style;
     r.setProperty('--accent',       s.accent);
     r.setProperty('--accent-glow',  `rgba(${s.rgb},0.35)`);
@@ -1236,6 +1284,87 @@
     r.setProperty('--accent-faint', `rgba(${s.rgb},0.13)`);
     r.setProperty('--accent-bg',    s.bg);
     document.getElementById('seizoen-tekst').textContent = s.tekst;
+    document.body.classList.add('thema-' + naam);
+    if (naam === 'kerst') startKerstsfeer();
+  }
+
+  // ─── KERSTSFEER ──────────────────────────────────────
+  // Een snoer lichtjes boven de titel en wat sneeuw in de kop. Bewust alleen
+  // in de kop, zodat de bierlijst rustig en leesbaar blijft.
+  const KERST_WOORDEN = /kerst|christmas|xmas|no[eë]l|winter|santa|advent|julebryg|weihnacht/i;
+  const isKerstbier = beer => KERST_WOORDEN.test(`${beer.naam} ${beer.stijl}`);
+  const minderBeweging = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function kerstHint() {
+    if (!isKerst()) return '';
+    const kerstbieren = beers.filter(b => b.voorraad > 0 && isKerstbier(b)).map(b => b.naam);
+    if (!kerstbieren.length) return 'Het is kersttijd; een warme, gezellige toon past.\n';
+    return `Het is kersttijd. Kerstbieren in de kelder: ${kerstbieren.join(', ')}. ` +
+           'Noem een kerstbier als het past bij wat de gast zoekt, maar dring het niet op.\n';
+  }
+
+  function startKerstsfeer() {
+    maakLichtjes();
+    if (!minderBeweging) startSneeuw();
+  }
+
+  function maakLichtjes() {
+    if (document.querySelector('.kerst-lichtjes')) return;
+    const snoer = document.createElement('div');
+    snoer.className = 'kerst-lichtjes';
+    snoer.setAttribute('aria-hidden', 'true');
+    const aantal = Math.max(10, Math.ceil(window.innerWidth / 34));
+    for (let i = 0; i < aantal; i++) {
+      const lamp = document.createElement('span');
+      lamp.className = 'lampje';
+      lamp.style.animationDelay = `${(i * 0.37) % 2.6}s`;
+      snoer.appendChild(lamp);
+    }
+    document.querySelector('header').before(snoer);
+  }
+
+  function startSneeuw() {
+    const kop = document.querySelector('header');
+    if (!kop || kop.querySelector('canvas.sneeuw')) return;
+    const doek = document.createElement('canvas');
+    doek.className = 'sneeuw';
+    doek.setAttribute('aria-hidden', 'true');
+    kop.prepend(doek);
+    const ctx = doek.getContext('2d');
+
+    let vlokken = [], b = 0, h = 0, laatste = 0;
+    function maat() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      b = kop.clientWidth; h = kop.clientHeight;
+      doek.width = b * dpr; doek.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const n = Math.min(45, Math.round(b / 14));
+      vlokken = Array.from({ length: n }, () => ({
+        x: Math.random() * b, y: Math.random() * h,
+        r: 0.8 + Math.random() * 1.8,
+        v: 0.25 + Math.random() * 0.55,
+        drift: Math.random() * Math.PI * 2,
+        a: 0.35 + Math.random() * 0.45
+      }));
+    }
+    maat();
+    window.addEventListener('resize', maat);
+
+    function teken(t) {
+      requestAnimationFrame(teken);
+      if (document.hidden || t - laatste < 33) return; // ±30 beelden/s is genoeg
+      laatste = t;
+      ctx.clearRect(0, 0, b, h);
+      for (const f of vlokken) {
+        f.y += f.v; f.drift += 0.012; f.x += Math.sin(f.drift) * 0.3;
+        if (f.y > h + 3) { f.y = -3; f.x = Math.random() * b; }
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,255,255,${f.a})`;
+        ctx.fill();
+      }
+    }
+    requestAnimationFrame(teken);
   }
 
   // ─── JUICHGELUID ─────────────────────────────────────
@@ -1383,7 +1512,7 @@ Noem alcoholpercentage en smaakverwachting.
 Waarschuw in één zin als een bier zwaar, bitter of uitgesproken is.
 Antwoord altijd in het Nederlands.
 
-${bierVanDeAvond ? `Bier van de avond: ${bierVanDeAvond}. Noem dit alleen als de gast twijfelt of geen uitgesproken voorkeur heeft, en alleen als het smaakprofiel echt past. Niet bij elke aanbeveling noemen.\n` : ''}
+${bierVanDeAvond ? `Bier van de avond: ${bierVanDeAvond}. Noem dit alleen als de gast twijfelt of geen uitgesproken voorkeur heeft, en alleen als het smaakprofiel echt past. Niet bij elke aanbeveling noemen.\n` : ''}${kerstHint()}
 Beschikbare bieren:
 ${beschikbaar || 'Helaas is de voorraad momenteel leeg.'}`;
   }
@@ -1440,7 +1569,10 @@ ${beschikbaar || 'Helaas is de voorraad momenteel leeg.'}`;
   function openAdvisor() {
     document.getElementById('advisor-overlay').classList.add('active');
     if (advisorHistory.length === 0) {
-      advisorAddMsg('Welkom in Kaysar\'s Bierkelder 🍺 Ik help je iets lekkers kiezen uit de kelder.\n\nWaar heb je zin in? Denk aan:\n🌞 Fris & makkelijk\n🍯 Zoet & vol\n🌶️ Kruidig Belgisch\n💪 Sterk & bijzonder\n🎲 Verras me', 'bot');
+      const welkom = isKerst()
+        ? 'Fijne feestdagen, en welkom in Kaysar\'s Bierkelder 🎄 Ik help je iets lekkers kiezen uit de kelder.'
+        : 'Welkom in Kaysar\'s Bierkelder 🍺 Ik help je iets lekkers kiezen uit de kelder.';
+      advisorAddMsg(welkom + '\n\nWaar heb je zin in? Denk aan:\n🌞 Fris & makkelijk\n🍯 Zoet & vol\n🌶️ Kruidig Belgisch\n💪 Sterk & bijzonder\n🎲 Verras me', 'bot');
     }
     setTimeout(() => document.getElementById('advisor-input').focus(), 350);
   }
